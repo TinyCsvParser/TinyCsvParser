@@ -331,12 +331,17 @@ public class CsvParser<TEntity> where TEntity : class, new()
                 {
                     if (b == lf || b == cr)
                     {
+                        // The record ends in front of the line terminator, the same way
+                        // "StreamReader.ReadLine()" drops it for the synchronous reader.
+                        long terminatorLength = 1;
+
                         if (b == cr && reader.IsNext(lf, advancePast: true))
                         {
                             linesConsumed++;
+                            terminatorLength = 2;
                         }
 
-                        lineSequence = buffer.Slice(0, reader.Consumed);
+                        lineSequence = buffer.Slice(0, reader.Consumed - terminatorLength);
                         buffer = buffer.Slice(reader.Position);
                         return true;
                     }

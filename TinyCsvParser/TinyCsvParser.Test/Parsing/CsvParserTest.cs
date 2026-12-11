@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using TinyCsvParser.Models;
 
 namespace TinyCsvParser.Test.Parsing;
@@ -26,6 +27,15 @@ public class CsvParserTest
             MapProperty(0, x => x.FirstName);
             MapProperty(1, x => x.LastName);
             MapProperty(2, x => x.BirthDate);
+        }
+    }
+
+    private class CsvNameMapping : CsvMapping<Person>
+    {
+        public CsvNameMapping()
+        {
+            MapProperty(0, x => x.FirstName);
+            MapProperty(1, x => x.LastName);
         }
     }
 
@@ -285,5 +295,69 @@ public class CsvParserTest
         Assert.AreEqual(2, error.LineNumber);
         Assert.AreEqual(0, error.ColumnIndex);
         Assert.That(error.Value, Does.Contain("after closing quote"));
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_ShouldReadTheSameRecordsAsReadFromString()
+    {
+        CsvOptions csvOptions = CsvOptions.Default with
+        {
+            SkipHeader = true
+        };
+
+        CsvNameMapping csvMapper = new();
+        CsvParser<Person> csvParser = new(csvOptions, csvMapper);
+
+        StringBuilder stringBuilder = new StringBuilder()
+            .AppendLine("FirstName;LastName")
+            .AppendLine("Philipp;Wagner")
+            .AppendLine("Max;Mustermann");
+
+        string csv = stringBuilder.ToString();
+
+        List<string> expected = csvParser
+            .ReadFromString(csv)
+            .Select(x => x.Result.LastName)
+            .ToList();
+
+        List<string> actual = new();
+
+        await foreach (CsvMappingResult<Person> result in csvParser.ReadFromStringAsync(csv))
+        {
+            actual.Add(result.Result.LastName);
+        }
+
+        Assert.AreEqual(2, actual.Count);
+        Assert.AreEqual(expected, actual);
+        Assert.AreEqual("Wagner", actual[0]);
+        Assert.AreEqual("Mustermann", actual[1]);
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_ShouldReadAQuotedFieldContainingALineBreak()
+    {
+        CsvOptions csvOptions = CsvOptions.Default with
+        {
+            SkipHeader = true
+        };
+
+        CsvNameMapping csvMapper = new();
+        CsvParser<Person> csvParser = new(csvOptions, csvMapper);
+
+        StringBuilder stringBuilder = new StringBuilder()
+            .AppendLine("FirstName;LastName")
+            .AppendLine("Philipp;\"Wag")
+            .AppendLine("ner\"");
+
+        List<CsvMappingResult<Person>> result = new();
+
+        await foreach (CsvMappingResult<Person> mappingResult in csvParser.ReadFromStringAsync(stringBuilder.ToString()))
+        {
+            result.Add(mappingResult);
+        }
+
+        Assert.AreEqual(1, result.Count);
+        Assert.IsTrue(result[0].IsSuccess);
+        Assert.AreEqual("Wag" + Environment.NewLine + "ner", result[0].Result.LastName);
     }
 }
