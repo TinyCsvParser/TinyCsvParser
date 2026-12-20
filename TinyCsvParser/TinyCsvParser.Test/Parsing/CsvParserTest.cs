@@ -360,4 +360,37 @@ public class CsvParserTest
         Assert.IsTrue(result[0].IsSuccess);
         Assert.AreEqual("Wag" + Environment.NewLine + "ner", result[0].Result.LastName);
     }
+
+    [TestCase('"', "\"The \"\"Great\"\" Gatsby\"", "The \"Great\" Gatsby")]
+    [TestCase('\\', "\"The \\\"Great\\\" Gatsby\"", "The \"Great\" Gatsby")]
+    [TestCase('\\', "\"6\\\" nail\"", "6\" nail")]
+    [TestCase('\\', "\"C:\\\\ 6\\\" nail\"", "C:\\ 6\" nail")]
+    [TestCase('\\', "\"C:\\\\\"", "C:\\\\")]
+    public async Task MapProperty_ShouldUnescapeAQuotedField(char escapeChar, string field, string expected)
+    {
+        CsvOptions csvOptions = CsvOptions.Default with
+        {
+            EscapeChar = escapeChar,
+            SkipHeader = false
+        };
+
+        CsvParser<Person> csvParser = new(csvOptions, new CsvNameMapping());
+
+        string csv = $"Philipp;{field}\nMax;Mustermann\n";
+
+        List<string> sync = csvParser
+            .ReadFromString(csv)
+            .Select(x => x.Result.LastName)
+            .ToList();
+
+        List<string> async = new();
+
+        await foreach (CsvMappingResult<Person> result in csvParser.ReadFromStringAsync(csv))
+        {
+            async.Add(result.Result.LastName);
+        }
+
+        Assert.AreEqual(new[] { expected, "Mustermann" }, sync);
+        Assert.AreEqual(new[] { expected, "Mustermann" }, async);
+    }
 }

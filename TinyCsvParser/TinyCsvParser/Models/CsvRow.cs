@@ -56,6 +56,10 @@ public readonly ref struct CsvRow
         CsvFieldRange range = _ranges[index];
         ReadOnlySpan<char> raw = _line.Slice(range.Start, range.Length);
 
+        if (range.NeedsUnescape)
+        {
+            return UnescapeAndCreateString(raw);
+        }
 
         if (range.IsQuoted && raw.Length >= 2)
         {
@@ -83,28 +87,12 @@ public readonly ref struct CsvRow
         {
             char c = content[srcIdx];
 
-            if (c == escape)
+            // An escaped quote or an escaped escape character: "", \" or \\
+            if (c == escape && srcIdx + 1 < content.Length && (content[srcIdx + 1] == quote || content[srcIdx + 1] == escape))
             {
-                if (escape == quote)
-                {
-                    // Double-Quote Case ("")
-                    if (srcIdx + 1 < content.Length && content[srcIdx + 1] == quote)
-                    {
-                        buffer[destIdx++] = quote;
-                        srcIdx += 2;
-                        continue;
-                    }
-                }
-                else
-                {
-                    // Standard Escape Case (\")
-                    if (srcIdx + 1 < content.Length)
-                    {
-                        buffer[destIdx++] = content[srcIdx + 1];
-                        srcIdx += 2;
-                        continue;
-                    }
-                }
+                buffer[destIdx++] = content[srcIdx + 1];
+                srcIdx += 2;
+                continue;
             }
 
             buffer[destIdx++] = c;

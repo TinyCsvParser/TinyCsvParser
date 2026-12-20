@@ -114,7 +114,8 @@ MapProperty("Full Name", x => x.Name);
 ```
 
 Quoted fields can contain the delimiter (e.g., "Doe, John") or even escaped quotes (e.g., "The ""Great"" Gatsby"), which
-the parser resolves before passing the value to the mapping.
+the parser resolves before passing the value to the mapping. If the `EscapeChar` is a backslash, an escaped quote is
+written as `\"`.
 
 Quotes must enclose the whole field. A quote character inside an unquoted field (e.g., `Philipp "Phil" Eric`) or any
 character other than the delimiter after a closing quote (e.g., `"Philipp" Eric`) is malformed input. The parser reports
