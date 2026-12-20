@@ -284,7 +284,11 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
             for (int i = 0; i < line.Length; i++)
             {
-                if (line[i] == _options.QuoteChar)
+                if (inQuotes && IsEscapeSequence(line, i))
+                {
+                    i++;
+                }
+                else if (line[i] == _options.QuoteChar)
                 {
                     inQuotes = !inQuotes;
                 }
@@ -310,6 +314,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
         SequenceReader<byte> reader = new(buffer);
         bool inQuotes = false;
         byte quote = (byte)_options.QuoteChar;
+        byte escape = (byte)_options.EscapeChar;
         byte lf = (byte)'\n';
         byte cr = (byte)'\r';
 
@@ -317,6 +322,11 @@ public class CsvParser<TEntity> where TEntity : class, new()
         {
             if (reader.TryRead(out byte b))
             {
+                if (inQuotes && b == escape && (reader.IsNext(quote, advancePast: true) || reader.IsNext(escape, advancePast: true)))
+                {
+                    continue;
+                }
+
                 if (b == quote)
                 {
                     inQuotes = !inQuotes;
@@ -409,9 +419,10 @@ public class CsvParser<TEntity> where TEntity : class, new()
                     }
                     break;
                 case ParseState.InQuotedField:
-                    if (c == _options.EscapeChar && i + 1 < line.Length && line[i + 1] == _options.QuoteChar)
+                    if (IsEscapeSequence(line, i))
                     {
-                        needsUnescape = true; i++;
+                        i++;
+                        needsUnescape |= line[i] == _options.QuoteChar;
                     }
                     else if (c == _options.QuoteChar)
                     {
@@ -445,6 +456,11 @@ public class CsvParser<TEntity> where TEntity : class, new()
         }
 
         return rangeCount;
+    }
+
+    private bool IsEscapeSequence(ReadOnlySpan<char> line, int i)
+    {
+        return line[i] == _options.EscapeChar && i + 1 < line.Length && (line[i + 1] == _options.QuoteChar || line[i + 1] == _options.EscapeChar);
     }
 
     private bool IsComment(ReadOnlySpan<char> span)
