@@ -393,4 +393,49 @@ public class CsvParserTest
         Assert.AreEqual(new[] { expected, "Mustermann" }, sync);
         Assert.AreEqual(new[] { expected, "Mustermann" }, async);
     }
+
+    [Test]
+    public async Task ReadFromStringAsync_ShouldReadAFileLargerThanOneBuffer()
+    {
+        // Some of the umlauts and line breaks fall on a buffer boundary
+        string csv = string.Concat(Enumerable.Range(0, 5000).Select(i => $"Zoë {i};Müller\r\n"));
+
+        await AssertReadFromStringAsyncReturnsTheSameResults(csv);
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_ShouldSkipAByteOrderMark()
+    {
+        await AssertReadFromStringAsyncReturnsTheSameResults("\uFEFFPhilipp;Wagner\n");
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_ShouldReportAnUnclosedQuote()
+    {
+        await AssertReadFromStringAsyncReturnsTheSameResults("Philipp;Wagner\nMax;\"Mustermann");
+    }
+
+    private static async Task AssertReadFromStringAsyncReturnsTheSameResults(string csv)
+    {
+        CsvOptions csvOptions = CsvOptions.Default with
+        {
+            SkipHeader = false
+        };
+
+        CsvParser<Person> csvParser = new(csvOptions, new CsvNameMapping());
+
+        List<string> expected = csvParser
+            .ReadFromString(csv)
+            .Select(x => x.IsSuccess ? x.Result.FirstName + ";" + x.Result.LastName : x.Error.ToString())
+            .ToList();
+
+        List<string> actual = new();
+
+        await foreach (CsvMappingResult<Person> result in csvParser.ReadFromStringAsync(csv))
+        {
+            actual.Add(result.IsSuccess ? result.Result.FirstName + ";" + result.Result.LastName : result.Error.ToString());
+        }
+
+        Assert.AreEqual(expected, actual);
+    }
 }
