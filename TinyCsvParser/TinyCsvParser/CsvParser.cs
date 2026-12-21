@@ -83,20 +83,22 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
         try
         {
+            await SkipByteOrderMarkAsync(reader, ct).ConfigureAwait(false);
+
             while (true)
             {
                 ReadResult result = await reader.ReadAsync(ct).ConfigureAwait(false);
 
                 ReadOnlySequence<byte> buffer = result.Buffer;
 
-                while (TryReadLogicalRecord(ref buffer, out ReadOnlySequence<byte> lineSequence, out int linesInRecord, out bool isMalformed))
+                while (TryReadLogicalRecord(ref buffer, result.IsCompleted, out ReadOnlySequence<byte> lineSequence, out int linesInRecord, out bool isMalformed))
                 {
                     int charCount = DecodeToBuffer(lineSequence, ref charBuffer);
 
                     if (isMalformed)
                     {
                         yield return new CsvMappingResult<TEntity>(
-                            new CsvMappingError(recordIndex++, lineNumber, 0, "Unclosed quote in record"),
+                            new CsvMappingError(recordIndex++, lineNumber, 0, "Unclosed quote at end of file"),
                             recordIndex - 1, lineNumber);
                         lineNumber += linesInRecord;
                         continue;
@@ -112,15 +114,6 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
                 if (result.IsCompleted)
                 {
-                    if (!buffer.IsEmpty)
-                    {
-                        int charCount = DecodeToBuffer(buffer, ref charBuffer);
-
-                        if (InvokeProcessLine(charBuffer, charCount, ref rangeBuffer, ref recordIndex, ref lineNumber, 1, ref isInitialized, ref headerResolution, out CsvMappingResult<TEntity> lastResult))
-                        {
-                            yield return lastResult;
-                        }
-                    }
                     break;
                 }
             }
@@ -305,7 +298,17 @@ public class CsvParser<TEntity> where TEntity : class, new()
         return sb.Length > 0 ? (sb.ToString(), lines, inQuotes) : (null, 0, false);
     }
 
-    private bool TryReadLogicalRecord(ref ReadOnlySequence<byte> buffer, out ReadOnlySequence<byte> lineSequence, out int linesConsumed, out bool isMalformed)
+    private static async ValueTask SkipByteOrderMarkAsync(PipeReader reader, CancellationToken ct)
+    {
+        ReadResult result = await reader.ReadAtLeastAsync(Encoding.UTF8.Preamble.Length, ct).ConfigureAwait(false);
+
+        SequenceReader<byte> start = new(result.Buffer);
+        start.IsNext(Encoding.UTF8.Preamble, advancePast: true);
+
+        reader.AdvanceTo(start.Position);
+    }
+
+    private bool TryReadLogicalRecord(ref ReadOnlySequence<byte> buffer, bool isCompleted, out ReadOnlySequence<byte> lineSequence, out int linesConsumed, out bool isMalformed)
     {
         lineSequence = default;
         linesConsumed = 0;
@@ -341,6 +344,12 @@ public class CsvParser<TEntity> where TEntity : class, new()
                 {
                     if (b == lf || b == cr)
                     {
+                        // The line feed of a CRLF can be the first byte of the next buffer.
+                        if (b == cr && reader.End && !isCompleted)
+                        {
+                            return false;
+                        }
+
                         // The record ends in front of the line terminator, the same way
                         // "StreamReader.ReadLine()" drops it for the synchronous reader.
                         long terminatorLength = 1;
@@ -359,12 +368,17 @@ public class CsvParser<TEntity> where TEntity : class, new()
             }
         }
 
-        if (inQuotes)
+        if (!isCompleted || buffer.IsEmpty)
         {
-            isMalformed = true;
+            return false;
         }
 
-        return false;
+        // The last record has no line terminator.
+        linesConsumed++;
+        isMalformed = inQuotes;
+        lineSequence = buffer;
+        buffer = buffer.Slice(buffer.End);
+        return true;
     }
 
     private int DecodeToBuffer(ReadOnlySequence<byte> sequence, ref char[] buffer)
@@ -378,12 +392,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
             buffer = ArrayPool<char>.Shared.Rent(maxCharCount);
         }
 
-        int actualChars = 0;
-        foreach (ReadOnlyMemory<byte> memory in sequence)
-        {
-            actualChars += _encoding.GetChars(memory.Span, buffer.AsSpan(actualChars));
-        }
-        return actualChars;
+        return _encoding.GetChars(sequence, buffer);
     }
 
     private int SplitLine(ReadOnlySpan<char> line, Span<CsvFieldRange> ranges, int recordIndex, int lineNumber, out bool overflow, out CsvMappingError? error)
