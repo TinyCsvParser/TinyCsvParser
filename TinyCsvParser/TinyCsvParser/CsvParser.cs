@@ -338,32 +338,36 @@ public class CsvParser<TEntity> where TEntity : class, new()
                 if (b == lf)
                 {
                     linesConsumed++;
-                }
 
-                if (!inQuotes)
+                    if (!inQuotes)
+                    {
+                        // The record ends in front of the line terminator, the same way
+                        // "StreamReader.ReadLine()" drops it for the synchronous reader.
+                        lineSequence = buffer.Slice(0, reader.Consumed - 1);
+                        buffer = buffer.Slice(reader.Position);
+                        return true;
+                    }
+                }
+                else if (b == cr)
                 {
-                    if (b == lf || b == cr)
+                    if (!inQuotes)
                     {
                         // The line feed of a CRLF can be the first byte of the next buffer.
-                        if (b == cr && reader.End && !isCompleted)
+                        if (reader.End && !isCompleted)
                         {
                             return false;
                         }
 
-                        // The record ends in front of the line terminator, the same way
-                        // "StreamReader.ReadLine()" drops it for the synchronous reader.
-                        long terminatorLength = 1;
-
-                        if (b == cr && reader.IsNext(lf, advancePast: true))
-                        {
-                            linesConsumed++;
-                            terminatorLength = 2;
-                        }
+                        linesConsumed++;
+                        long terminatorLength = reader.IsNext(lf, advancePast: true) ? 2 : 1;
 
                         lineSequence = buffer.Slice(0, reader.Consumed - terminatorLength);
                         buffer = buffer.Slice(reader.Position);
                         return true;
                     }
+
+                    linesConsumed++;
+                    reader.IsNext(lf, advancePast: true);
                 }
             }
         }

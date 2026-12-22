@@ -1,6 +1,10 @@
 ﻿using NUnit.Framework;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using TinyCsvParser.Models;
 
 namespace TinyCsvParser.Test.Parsing;
@@ -171,5 +175,114 @@ public class LineAndRecordIndexTests
             Assert.That(results[1].RecordIndex, Is.EqualTo(1));
             Assert.That(results[1].LineNumber, Is.EqualTo(3));
         });
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_WithCrLineEndings_ReportsPhysicalLineNumbers()
+    {
+        string csvData =
+            "1;First Note\r" +
+            "2;Second Note\r" +
+            "3;Third Note\r";
+
+        CsvParser<NoteEntity> parser = CreateParser(skipHeader: false);
+
+        List<CsvMappingResult<NoteEntity>> syncResults = parser.ReadFromString(csvData).ToList();
+        List<CsvMappingResult<NoteEntity>> asyncResults = new();
+
+        await foreach (CsvMappingResult<NoteEntity> result in parser.ReadFromStringAsync(csvData))
+        {
+            asyncResults.Add(result);
+        }
+
+        Assert.That(asyncResults, Has.Count.EqualTo(3));
+        Assert.That(asyncResults.Select(x => x.LineNumber), Is.EqualTo(syncResults.Select(x => x.LineNumber)));
+        Assert.That(asyncResults.Select(x => x.LineNumber), Is.EqualTo(new[] { 1, 2, 3 }));
+    }
+
+    [Test]
+    public async Task ReadFromStringAsync_WithCrInsideQuotedField_AdvancesLineNumber()
+    {
+        string csvData =
+            "1;\"Multi\rLine\"\n" +
+            "2;Single Line";
+
+        CsvParser<NoteEntity> parser = CreateParser(skipHeader: false);
+
+        List<CsvMappingResult<NoteEntity>> syncResults = parser.ReadFromString(csvData).ToList();
+        List<CsvMappingResult<NoteEntity>> asyncResults = new();
+
+        await foreach (CsvMappingResult<NoteEntity> result in parser.ReadFromStringAsync(csvData))
+        {
+            asyncResults.Add(result);
+        }
+
+        Assert.That(asyncResults, Has.Count.EqualTo(2));
+        Assert.That(asyncResults.Select(x => x.LineNumber), Is.EqualTo(syncResults.Select(x => x.LineNumber)));
+        Assert.That(asyncResults.Select(x => x.LineNumber), Is.EqualTo(new[] { 1, 3 }));
+    }
+
+    [Test]
+    public async Task ReadAsync_WithQuotedCrLfSplitAcrossReads_CountsOneLineBreak()
+    {
+        string csvData =
+            "1;\"Multi\r\nLine\"\r\n" +
+            "2;Single Line";
+
+        CsvParser<NoteEntity> parser = CreateParser(skipHeader: false);
+        byte[] bytes = Encoding.UTF8.GetBytes(csvData);
+        using SingleByteReadStream stream = new(bytes);
+
+        List<CsvMappingResult<NoteEntity>> asyncResults = new();
+
+        await foreach (CsvMappingResult<NoteEntity> result in parser.ReadAsync(stream))
+        {
+            asyncResults.Add(result);
+        }
+
+        Assert.That(asyncResults, Has.Count.EqualTo(2));
+        Assert.That(asyncResults[0].LineNumber, Is.EqualTo(1));
+        Assert.That(asyncResults[1].LineNumber, Is.EqualTo(3));
+    }
+
+    private sealed class SingleByteReadStream : Stream
+    {
+        private readonly byte[] _data;
+        private int _position;
+
+        public SingleByteReadStream(byte[] data) => _data = data;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _data.Length;
+        public override long Position { get => _position; set => _position = (int)value; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= _data.Length || count == 0)
+            {
+                return 0;
+            }
+
+            buffer[offset] = _data[_position++];
+            return 1;
+        }
+
+        public override ValueTask<int> ReadAsync(System.Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position >= _data.Length || buffer.IsEmpty)
+            {
+                return ValueTask.FromResult(0);
+            }
+
+            buffer.Span[0] = _data[_position++];
+            return ValueTask.FromResult(1);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new System.NotSupportedException();
+        public override void SetLength(long value) => throw new System.NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new System.NotSupportedException();
     }
 }
