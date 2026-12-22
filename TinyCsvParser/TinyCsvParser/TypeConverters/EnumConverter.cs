@@ -2,8 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Runtime.CompilerServices;
 
 namespace TinyCsvParser.TypeConverters;
 
@@ -52,9 +50,10 @@ public class EnumConverter<TEnum> : NonNullableConverter<TEnum> where TEnum : st
             }
         }
 
-        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int numericValue))
+        // Enum.TryParse knows the underlying type and its range. Names were compared above.
+        ReadOnlySpan<char> number = value.TrimStart();
+        if (number.Length > 0 && (char.IsAsciiDigit(number[0]) || number[0] is '-' or '+') && Enum.TryParse(number, out result))
         {
-            result = Unsafe.As<int, TEnum>(ref numericValue);
             return true;
         }
 
