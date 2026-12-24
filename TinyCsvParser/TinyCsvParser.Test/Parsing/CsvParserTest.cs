@@ -415,6 +415,43 @@ public class CsvParserTest
         await AssertReadFromStringAsyncReturnsTheSameResults("Philipp;Wagner\nMax;\"Mustermann");
     }
 
+    [TestCase("5\" pipe;Steel")]
+    [TestCase("Pipe;5\"")]
+    [TestCase("Pipe;5\";\"two\nlines\"")]
+    [TestCase("\"Philipp\" \"Eric;Wagner")]
+    public async Task ReadFromString_ShouldContinueWithTheNextRecordAfterAMisplacedQuote(string malformed)
+    {
+        string csv = $"{malformed}\nMax;Mustermann\nPhilipp;\"Wag\nner\"\n";
+
+        List<CsvMappingResult<Person>> result = new CsvParser<Person>(CsvOptions.Default with { SkipHeader = false }, new CsvNameMapping())
+            .ReadFromString(csv)
+            .ToList();
+
+        Assert.AreEqual(3, result.Count);
+        Assert.IsTrue(result[0].IsError);
+        Assert.AreEqual("Mustermann", result[1].Result.LastName);
+        Assert.AreEqual("Wag\nner", result[2].Result.LastName);
+
+        await AssertReadFromStringAsyncReturnsTheSameResults(csv);
+    }
+
+    [TestCase(';')]
+    [TestCase('\u00A7')]
+    [TestCase('\u2502')]
+    public async Task ReadFromStringAsync_ShouldReadALineBreakInAnyQuotedField(char delimiter)
+    {
+        CsvParser<Person> csvParser = new(CsvOptions.Default with { Delimiter = delimiter, SkipHeader = false }, new CsvNameMapping());
+
+        List<string> actual = new();
+
+        await foreach (CsvMappingResult<Person> result in csvParser.ReadFromStringAsync($"\"Phi\nlipp\"{delimiter}\"Wag\nner\"\nMax{delimiter}Mustermann\n"))
+        {
+            actual.Add(result.Result.FirstName + " " + result.Result.LastName);
+        }
+
+        Assert.AreEqual(new[] { "Phi\nlipp Wag\nner", "Max Mustermann" }, actual);
+    }
+
     private static async Task AssertReadFromStringAsyncReturnsTheSameResults(string csv)
     {
         CsvOptions csvOptions = CsvOptions.Default with
