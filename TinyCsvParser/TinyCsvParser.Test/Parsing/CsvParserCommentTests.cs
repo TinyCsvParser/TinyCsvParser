@@ -4,6 +4,7 @@ using NUnit.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using TinyCsvParser.Models;
 
 namespace TinyCsvParser.Test.Parsing;
@@ -92,6 +93,31 @@ public class CsvParserCommentTests
             Assert.That(results[4].LineNumber, Is.EqualTo(6));
             Assert.That(results[4].RecordIndex, Is.EqualTo(-1));
         });
+    }
+
+    [TestCase("# 5\" pipes")]
+    [TestCase("  # a;\"b")]
+    public async Task Parser_WithAQuoteInAComment_ReadsTheFollowingRecords(string comment)
+    {
+        string csvData = $"{comment}\n1;First\n2;\"Second\"\n";
+
+        CsvParser<CommentTestEntity> parser = CreateParser(skipHeader: false, commentChar: '#');
+
+        List<CsvMappingResult<CommentTestEntity>> async = new();
+
+        await foreach (CsvMappingResult<CommentTestEntity> result in parser.ReadFromStringAsync(csvData))
+        {
+            async.Add(result);
+        }
+
+        foreach (List<CsvMappingResult<CommentTestEntity>> results in new[] { parser.ReadFromString(csvData).ToList(), async })
+        {
+            Assert.That(results.Count, Is.EqualTo(3));
+            Assert.That(results[0].Comment, Is.EqualTo(comment));
+            Assert.That(results[1].Result.Data, Is.EqualTo("First"));
+            Assert.That(results[2].Result.Data, Is.EqualTo("Second"));
+            Assert.That(results[2].LineNumber, Is.EqualTo(3));
+        }
     }
 
     [Test]

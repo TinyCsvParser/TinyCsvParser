@@ -17,6 +17,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
     private readonly CsvOptions _options;
     private readonly ICsvMapping<TEntity> _mapping;
     private readonly Encoding _encoding;
+    private readonly byte[] _delimiter;
 
     private enum ParseState { Normal, InQuotedField, AfterQuote }
 
@@ -25,6 +26,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
         _options = options;
         _mapping = mapping;
         _encoding = options.Encoding ?? Encoding.UTF8;
+        _delimiter = _encoding.GetBytes([options.Delimiter]);
     }
 
     public IEnumerable<CsvMappingResult<TEntity>> ReadFromFile(string filePath)
@@ -273,7 +275,17 @@ public class CsvParser<TEntity> where TEntity : class, new()
         while (reader.ReadLine() is { } line)
         {
             lines++;
+
+            // A comment ends with its line, whatever quotes it contains.
+            if (lines == 1 && IsComment(line))
+            {
+                return (line, lines, false);
+            }
+
             sb.Append(line);
+
+            // Only a quote at the start of a field opens a quoted field, see "SplitLine()".
+            bool isFieldStart = lines == 1;
 
             for (int i = 0; i < line.Length; i++)
             {
@@ -281,10 +293,12 @@ public class CsvParser<TEntity> where TEntity : class, new()
                 {
                     i++;
                 }
-                else if (line[i] == _options.QuoteChar)
+                else if (line[i] == _options.QuoteChar && (inQuotes || isFieldStart))
                 {
                     inQuotes = !inQuotes;
                 }
+
+                isFieldStart = !inQuotes && line[i] == _options.Delimiter;
             }
 
             if (!inQuotes)
@@ -316,8 +330,11 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
         SequenceReader<byte> reader = new(buffer);
         bool inQuotes = false;
+        bool isComment = IsComment(buffer);
+        bool isFieldStart = !isComment;
         byte quote = (byte)_options.QuoteChar;
         byte escape = (byte)_options.EscapeChar;
+        byte delimiter = _delimiter[0];
         byte lf = (byte)'\n';
         byte cr = (byte)'\r';
 
@@ -330,10 +347,13 @@ public class CsvParser<TEntity> where TEntity : class, new()
                     continue;
                 }
 
-                if (b == quote)
+                // Only a quote at the start of a field opens a quoted field, see "SplitLine()".
+                if (b == quote && (inQuotes || isFieldStart))
                 {
                     inQuotes = !inQuotes;
                 }
+
+                isFieldStart = b == delimiter && !inQuotes && !isComment && (_delimiter.Length == 1 || reader.IsNext(_delimiter.AsSpan(1), advancePast: true));
 
                 if (b == lf)
                 {
@@ -486,5 +506,18 @@ public class CsvParser<TEntity> where TEntity : class, new()
         ReadOnlySpan<char> trimmed = span.TrimStart();
 
         return !trimmed.IsEmpty && trimmed[0] == _options.CommentCharacter.Value;
+    }
+
+    private bool IsComment(ReadOnlySequence<byte> record)
+    {
+        if (!_options.CommentCharacter.HasValue)
+        {
+            return false;
+        }
+
+        SequenceReader<byte> reader = new(record);
+        reader.AdvancePastAny((byte)' ', (byte)'\t');
+
+        return reader.IsNext((byte)_options.CommentCharacter.Value);
     }
 }
