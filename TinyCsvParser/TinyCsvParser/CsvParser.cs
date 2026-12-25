@@ -202,6 +202,14 @@ public class CsvParser<TEntity> where TEntity : class, new()
     {
         result = default;
 
+        // A blank line is not a record. Without the delimiter check, a row of empty fields in a
+        // tab-separated file would look like one.
+        if (SpanExtensions.IsWhiteSpace(lineSpan) && !lineSpan.Contains(_options.Delimiter))
+        {
+            lineNo += consumed;
+            return false;
+        }
+
         if (IsComment(lineSpan))
         {
             result = new CsvMappingResult<TEntity>(lineSpan.ToString(), -1, lineNo);

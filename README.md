@@ -212,6 +212,8 @@ files often deviate from a simple "one line equals one record" structure.
   LineNumber will jump several lines ahead.
 * **Comments**: If CommentCharacter is set, comment lines occupy a physical LineNumber but do not increment the
   RecordIndex.
+* **Blank Lines**: Lines that are empty or contain only whitespace are skipped. They occupy a physical LineNumber but do
+  not increment the RecordIndex.
 * **Header**: The header row consumes a LineNumber but is not counted as a data RecordIndex.
 
 **Usage Tip**: Always use LineNumber when reporting errors to users, as it corresponds directly to what they see in a
