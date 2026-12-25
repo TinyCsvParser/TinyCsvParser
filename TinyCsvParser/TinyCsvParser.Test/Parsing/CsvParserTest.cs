@@ -3,6 +3,7 @@
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -413,6 +414,34 @@ public class CsvParserTest
     public async Task ReadFromStringAsync_ShouldReportAnUnclosedQuote()
     {
         await AssertReadFromStringAsyncReturnsTheSameResults("Philipp;Wagner\nMax;\"Mustermann");
+    }
+
+    [TestCase("utf-16")]
+    [TestCase("utf-16BE")]
+    [TestCase("utf-32")]
+    [TestCase("shift_jis")]
+    [TestCase("iso-8859-1")]
+    public async Task ReadAsync_ShouldReadOtherEncodings(string encodingName)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Encoding encoding = Encoding.GetEncoding(encodingName);
+
+        // The second byte of "\u8868" is a backslash in Shift-JIS, which is also the default escape character
+        string name = encoding.IsSingleByte ? "M\u00FCller" : "\u8868";
+        string csv = $"\"{name}\";\"Wag\nner\"\nMax;{name}\n";
+
+        CsvParser<Person> csvParser = new(CsvOptions.Default with { Encoding = encoding }, new CsvNameMapping());
+
+        using MemoryStream stream = new([.. encoding.GetPreamble(), .. encoding.GetBytes(csv)]);
+
+        List<string> actual = new();
+
+        await foreach (CsvMappingResult<Person> result in csvParser.ReadAsync(stream))
+        {
+            actual.Add(result.IsSuccess ? result.Result.FirstName + ";" + result.Result.LastName : result.Error.ToString());
+        }
+
+        Assert.AreEqual(new[] { $"{name};Wag\nner", $"Max;{name}" }, actual);
     }
 
     [TestCase("5\" pipe;Steel")]
