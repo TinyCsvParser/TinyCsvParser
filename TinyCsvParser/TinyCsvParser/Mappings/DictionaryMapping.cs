@@ -59,15 +59,18 @@ public class DictionaryMapping : CsvMapping<Dictionary<string, object?>>
 
     public override CsvHeaderResolution BindHeaders(ref CsvRow headerRow)
     {
-        _columnNames = new string[headerRow.Count];
+        string[] columnNames = new string[headerRow.Count];
 
         for (int i = 0; i < headerRow.Count; i++)
         {
-            _columnNames[i] = headerRow.GetString(i);
+            columnNames[i] = headerRow.GetString(i);
         }
+
+        // Assigned when it is complete, as another file can be read at the same time.
+        _columnNames = columnNames;
 
         return new CsvHeaderResolution(Array.Empty<int>());
     }
 
-    public override bool NeedsHeaderResolution => _columnNames == null;
+    public override bool NeedsHeaderResolution => true;
 }

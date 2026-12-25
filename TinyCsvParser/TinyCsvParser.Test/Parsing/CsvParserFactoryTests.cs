@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Dynamic;
 using System.Linq;
+using System.Threading.Tasks;
 using TinyCsvParser.Models;
 using TinyCsvParser.TypeConverters;
 
@@ -147,5 +148,44 @@ public class CsvParserFactoryTests
 
         Assert.That(row["Name"], Is.TypeOf<string>());
         Assert.That(row["Name"], Is.EqualTo("John Doe"));
+    }
+
+    [Test]
+    public async Task DictionaryParser_ReadsTheHeaderOfEveryFile()
+    {
+        // Arrange
+        CsvParser<Dictionary<string, object>> parser = CsvParser.CreateDictionaryParser(_options, schema => schema.Add<int>("Id"));
+
+        // Act
+        Dictionary<string, object> first = parser.ReadFromString("Id;Name\n1;Ann").Single().Result;
+        Dictionary<string, object> second = parser.ReadFromString("Name;Id\nBob;2").Single().Result;
+        List<CsvMappingResult<Dictionary<string, object>>> third = [];
+
+        await foreach (CsvMappingResult<Dictionary<string, object>> result in parser.ReadFromStringAsync("Id;City\n3;Rome"))
+        {
+            third.Add(result);
+        }
+
+        // Assert
+        Assert.That(first, Is.EqualTo(new Dictionary<string, object> { ["Id"] = 1, ["Name"] = "Ann" }));
+        Assert.That(second, Is.EqualTo(new Dictionary<string, object> { ["Name"] = "Bob", ["Id"] = 2 }));
+        Assert.That(third.Single().Result, Is.EqualTo(new Dictionary<string, object> { ["Id"] = 3, ["City"] = "Rome" }));
+    }
+
+    [Test]
+    public void ExpandoParser_ReadsTheHeaderOfEveryFile()
+    {
+        // Arrange
+        CsvParser<ExpandoObject> parser = CsvParser.CreateExpandoParser(_options, schema => schema.Add<int>("Id"));
+
+        // Act
+        dynamic first = parser.ReadFromString("Id;Name\n1;Ann").Single().Result;
+        dynamic second = parser.ReadFromString("Name;Id\nBob;2").Single().Result;
+
+        // Assert
+        Assert.That(first.Id, Is.EqualTo(1));
+        Assert.That(first.Name, Is.EqualTo("Ann"));
+        Assert.That(second.Id, Is.EqualTo(2));
+        Assert.That(second.Name, Is.EqualTo("Bob"));
     }
 }
