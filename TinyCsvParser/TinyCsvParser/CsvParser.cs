@@ -17,6 +17,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
     private readonly CsvOptions _options;
     private readonly ICsvMapping<TEntity> _mapping;
     private readonly Encoding _encoding;
+    private readonly Encoding _byteEncoding;
     private readonly byte[] _delimiter;
 
     private enum ParseState { Normal, InQuotedField, AfterQuote }
@@ -26,7 +27,12 @@ public class CsvParser<TEntity> where TEntity : class, new()
         _options = options;
         _mapping = mapping;
         _encoding = options.Encoding ?? Encoding.UTF8;
-        _delimiter = _encoding.GetBytes([options.Delimiter]);
+
+        // The asynchronous reader looks for delimiters, quotes and line breaks in the raw bytes. In
+        // UTF-16 they take two bytes, and in Shift-JIS or GBK their byte can also be the second half
+        // of another character. Such input is converted to UTF-8 first, see "ReadAsync()".
+        _byteEncoding = _encoding.IsSingleByte || _encoding is UTF8Encoding ? _encoding : Encoding.UTF8;
+        _delimiter = _byteEncoding.GetBytes([options.Delimiter]);
     }
 
     public IEnumerable<CsvMappingResult<TEntity>> ReadFromFile(string filePath)
@@ -71,6 +77,11 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
     public async IAsyncEnumerable<CsvMappingResult<TEntity>> ReadAsync(Stream stream, [EnumeratorCancellation] CancellationToken ct = default)
     {
+        if (_byteEncoding != _encoding)
+        {
+            stream = Encoding.CreateTranscodingStream(stream, _encoding, _byteEncoding);
+        }
+
         PipeReader reader = PipeReader.Create(stream);
 
         CsvFieldRange[] rangeBuffer = ArrayPool<CsvFieldRange>.Shared.Rent(256);
@@ -408,7 +419,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
     private int DecodeToBuffer(ReadOnlySequence<byte> sequence, ref char[] buffer)
     {
         int byteCount = (int)sequence.Length;
-        int maxCharCount = _encoding.GetMaxCharCount(byteCount);
+        int maxCharCount = _byteEncoding.GetMaxCharCount(byteCount);
 
         if (buffer.Length < maxCharCount)
         {
@@ -416,7 +427,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
             buffer = ArrayPool<char>.Shared.Rent(maxCharCount);
         }
 
-        return _encoding.GetChars(sequence, buffer);
+        return _byteEncoding.GetChars(sequence, buffer);
     }
 
     private int SplitLine(ReadOnlySpan<char> line, Span<CsvFieldRange> ranges, int recordIndex, int lineNumber, out bool overflow, out CsvMappingError? error)
