@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TinyCsvParser.Core;
+using TinyCsvParser.Internals;
 using TinyCsvParser.Models;
 
 namespace TinyCsvParser;
@@ -142,7 +143,8 @@ public class CsvParser<TEntity> where TEntity : class, new()
 
     public IEnumerable<CsvMappingResult<TEntity>> Read(Stream stream)
     {
-        using StreamReader reader = new(stream, _encoding, true);
+        using StreamReader streamReader = new(stream, _encoding, true);
+        LineReader reader = new(streamReader);
 
         CsvFieldRange[] rangeBuffer = ArrayPool<CsvFieldRange>.Shared.Rent(256);
 
@@ -277,13 +279,13 @@ public class CsvParser<TEntity> where TEntity : class, new()
         }
     }
 
-    private (string? Content, int NewLines, bool IsMalformed) ReadLogicalRecordSync(StreamReader reader, StringBuilder sb)
+    private (string? Content, int NewLines, bool IsMalformed) ReadLogicalRecordSync(LineReader reader, StringBuilder sb)
     {
         sb.Clear();
         int lines = 0;
         bool inQuotes = false;
 
-        while (reader.ReadLine() is { } line)
+        while (reader.ReadLine(out string lineBreak) is { } line)
         {
             lines++;
 
@@ -317,7 +319,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
                 return (sb.ToString(), lines, false);
             }
 
-            sb.Append('\n');
+            sb.Append(lineBreak);
         }
 
         return sb.Length > 0 ? (sb.ToString(), lines, inQuotes) : (null, 0, false);
@@ -373,7 +375,7 @@ public class CsvParser<TEntity> where TEntity : class, new()
                     if (!inQuotes)
                     {
                         // The record ends in front of the line terminator, the same way
-                        // "StreamReader.ReadLine()" drops it for the synchronous reader.
+                        // "LineReader.ReadLine()" drops it for the synchronous reader.
                         lineSequence = buffer.Slice(0, reader.Consumed - 1);
                         buffer = buffer.Slice(reader.Position);
                         return true;

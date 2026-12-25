@@ -444,6 +444,40 @@ public class CsvParserTest
         Assert.AreEqual(new[] { $"{name};Wag\nner", $"Max;{name}" }, actual);
     }
 
+    [TestCase("\r\n")]
+    [TestCase("\n")]
+    [TestCase("\r")]
+    public async Task ReadFromString_ShouldKeepTheLineBreaksInAQuotedField(string lineBreak)
+    {
+        string csv = $"Philipp;\"Wag{lineBreak}{lineBreak}ner\"{lineBreak}Max;Mustermann{lineBreak}";
+
+        List<CsvMappingResult<Person>> result = new CsvParser<Person>(CsvOptions.Default, new CsvNameMapping())
+            .ReadFromString(csv)
+            .ToList();
+
+        Assert.AreEqual(new[] { $"Wag{lineBreak}{lineBreak}ner", "Mustermann" }, result.Select(x => x.Result.LastName));
+        Assert.AreEqual(new[] { 1, 4 }, result.Select(x => x.LineNumber));
+
+        await AssertReadFromStringAsyncReturnsTheSameResults(csv);
+    }
+
+    [Test]
+    public async Task ReadFromString_ShouldKeepALineBreakSplitAcrossBuffers()
+    {
+        // The records have different lengths, so the parts of a line break fall on both sides of a buffer boundary
+        string csv = string.Concat(Enumerable.Range(0, 20000).Select(i => $"{i};\"Muster\r\nmann\"\r\n"));
+
+        List<CsvMappingResult<Person>> result = new CsvParser<Person>(CsvOptions.Default with { SkipHeader = false }, new CsvNameMapping())
+            .ReadFromString(csv)
+            .ToList();
+
+        Assert.AreEqual(20000, result.Count);
+        Assert.IsTrue(result.All(x => x.Result.LastName == "Muster\r\nmann"));
+        Assert.AreEqual(39999, result[^1].LineNumber);
+
+        await AssertReadFromStringAsyncReturnsTheSameResults(csv);
+    }
+
     [TestCase("5\" pipe;Steel")]
     [TestCase("Pipe;5\"")]
     [TestCase("Pipe;5\";\"two\nlines\"")]
