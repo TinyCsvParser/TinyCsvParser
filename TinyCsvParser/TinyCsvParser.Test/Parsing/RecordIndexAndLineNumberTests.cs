@@ -113,6 +113,48 @@ public class LineAndRecordIndexTests
     }
 
     [Test]
+    public async Task Parser_BlankLines_AreSkippedButCountedInLineNumber()
+    {
+        // Arrange
+        string csvData =
+            "\n" +          // Line 1: Blank
+            "Id;Text\n" +   // Line 2: Header
+            "1;First\r\n" + // Line 3: Data
+            "\r\n" +        // Line 4: Blank
+            "  \t\n" +      // Line 5: Only whitespace
+            "2;Second\n" +  // Line 6: Data
+            "\n";           // Line 7: Blank
+
+        CsvParser<NoteEntity> parser = CreateParser(skipHeader: true);
+
+        // Act
+        List<CsvMappingResult<NoteEntity>> results = parser.ReadFromString(csvData).ToList();
+        List<CsvMappingResult<NoteEntity>> asyncResults = await parser.ReadFromStringAsync(csvData).ToListAsync();
+
+        // Assert
+        foreach (List<CsvMappingResult<NoteEntity>> records in new[] { results, asyncResults })
+        {
+            Assert.That(records.Select(x => (x.IsSuccess, x.RecordIndex, x.LineNumber)), Is.EqualTo(new[] { (true, 0, 3), (true, 1, 6) }));
+            Assert.That(records.Select(x => x.Result.Text), Is.EqualTo(new[] { "First", "Second" }));
+        }
+    }
+
+    [Test]
+    public void Parser_TabSeparatedRowOfEmptyFields_IsStillARecord()
+    {
+        // Arrange
+        CsvOptions options = new(Delimiter: '\t', QuoteChar: '"', EscapeChar: '"');
+
+        CsvParser<Dictionary<string, object>> parser = CsvParser.CreateDictionaryParser(options, schema => { });
+
+        // Act
+        List<CsvMappingResult<Dictionary<string, object>>> results = parser.ReadFromString("A\tB\n\t\n\n1\t2\n").ToList();
+
+        // Assert
+        Assert.That(results.Select(x => x.Result["B"]), Is.EqualTo(new[] { "", "2" }));
+    }
+
+    [Test]
     public void Parser_MappingError_ProvidesCorrectRowAndLineIndices()
     {
         // Arrange
