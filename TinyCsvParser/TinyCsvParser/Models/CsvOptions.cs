@@ -15,7 +15,7 @@ public readonly record struct CsvOptions(
 {
     public static CsvOptions Default => new(';', '"', '\\', Encoding.UTF8, false, null);
 
-    public static CsvOptions Rfc4180 => new(';', '"', '"', Encoding.UTF8, false, null);
+    public static CsvOptions Rfc4180 => new(',', '"', '"', Encoding.UTF8, false, null);
 }
 
 
